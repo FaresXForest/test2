@@ -1,0 +1,687 @@
+
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local VirtualUser = game:GetService("VirtualUser")
+local TweenService = game:GetService("TweenService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local StarterGui = game:GetService("StarterGui")
+local HttpService = game:GetService("HttpService")
+
+local player = Players.LocalPlayer
+local playerGui = player:WaitForChild("PlayerGui")
+
+-- قاعدة بيانات محلية للتعلم (multi-server)
+local knownSuspicious = {}
+local currentServerId = HttpService:GenerateGUID(false)
+local learningEnabled = true
+local reportPassword = "test" -- كلمة مرور للـ auto-report
+
+-- ScreenGui
+local screenGui = Instance.new("ScreenGui")
+screenGui.Name = "UltimateScanner"
+screenGui.Parent = playerGui
+screenGui.ResetOnSpawn = false
+screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+
+-- Main Frame
+local mainFrame = Instance.new("Frame")
+mainFrame.Name = "MainFrame"
+mainFrame.Parent = screenGui
+mainFrame.Size = UDim2.new(0, 450, 0, 600)
+mainFrame.Position = UDim2.new(0.5, -225, 1.2, 0)
+mainFrame.BackgroundColor3 = Color3.fromRGB(10, 15, 30)
+mainFrame.BorderSizePixel = 0
+
+local gradient = Instance.new("UIGradient")
+gradient.Color = ColorSequence.new{ColorSequenceKeypoint.new(0, Color3.fromRGB(20, 30, 50)), ColorSequenceKeypoint.new(1, Color3.fromRGB(5, 10, 20))}
+gradient.Rotation = 45
+gradient.Parent = mainFrame
+
+local corner = Instance.new("UICorner")
+corner.CornerRadius = UDim.new(0, 15)
+corner.Parent = mainFrame
+
+local stroke = Instance.new("UIStroke")
+stroke.Color = Color3.fromRGB(0, 255, 150)
+stroke.Thickness = 3
+stroke.Transparency = 0.2
+stroke.Parent = mainFrame
+
+local aspectRatio = Instance.new("UIAspectRatioConstraint")
+aspectRatio.AspectRatio = 0.75
+aspectRatio.Parent = mainFrame
+
+-- Title
+local titleLabel = Instance.new("TextLabel")
+titleLabel.Parent = mainFrame
+titleLabel.Size = UDim2.new(1, 0, 0, 50)
+titleLabel.Position = UDim2.new(0, 0, 0, 0)
+titleLabel.BackgroundTransparency = 1
+titleLabel.Text = "Ultimate Device Scanner Hub 🚀🔍"
+titleLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+titleLabel.TextScaled = true
+titleLabel.Font = Enum.Font.GothamBold
+titleLabel.TextStrokeTransparency = 0.4
+titleLabel.TextStrokeColor3 = Color3.fromRGB(0, 255, 150)
+
+-- Drag Bar
+local dragBar = Instance.new("Frame")
+dragBar.Name = "DragBar"
+dragBar.Parent = mainFrame
+dragBar.Size = UDim2.new(1, 0, 0, 40)
+dragBar.Position = UDim2.new(0, 0, 0, 0)
+dragBar.BackgroundTransparency = 1
+
+-- Close Button
+local closeButton = Instance.new("TextButton")
+closeButton.Parent = mainFrame
+closeButton.Size = UDim2.new(0, 35, 0, 35)
+closeButton.Position = UDim2.new(1, -40, 0, 5)
+closeButton.BackgroundColor3 = Color3.fromRGB(255, 60, 60)
+closeButton.Text = "✕"
+closeButton.TextColor3 = Color3.fromRGB(255, 255, 255)
+closeButton.TextScaled = true
+closeButton.Font = Enum.Font.GothamBold
+local closeCorner = Instance.new("UICorner")
+closeCorner.CornerRadius = UDim.new(0, 8)
+closeCorner.Parent = closeButton
+
+-- Tab System
+local tabFrame = Instance.new("Frame")
+tabFrame.Parent = mainFrame
+tabFrame.Size = UDim2.new(1, 0, 0, 40)
+tabFrame.Position = UDim2.new(0, 0, 0, 50)
+tabFrame.BackgroundColor3 = Color3.fromRGB(25, 30, 45)
+local tabCorner = Instance.new("UICorner")
+tabCorner.CornerRadius = UDim.new(0, 10)
+tabCorner.Parent = tabFrame
+
+local tabLayout = Instance.new("UIListLayout")
+tabLayout.Parent = tabFrame
+tabLayout.FillDirection = Enum.FillDirection.Horizontal
+tabLayout.Padding = UDim.new(0, 5)
+tabLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+
+local tabs = {"Scan", "Patterns", "Reports", "Settings"}
+local tabButtons = {}
+local tabContents = {}
+
+for i, tabName in pairs(tabs) do
+    local tabButton = Instance.new("TextButton")
+    tabButton.Name = tabName .. "Tab"
+    tabButton.Parent = tabFrame
+    tabButton.Size = UDim2.new(0, 100, 1, 0)
+    tabButton.BackgroundColor3 = Color3.fromRGB(50, 60, 80)
+    tabButton.Text = tabName
+    tabButton.TextColor3 = Color3.fromRGB(255, 255, 255)
+    tabButton.TextScaled = true
+    tabButton.Font = Enum.Font.Gotham
+    local tabBtnCorner = Instance.new("UICorner")
+    tabBtnCorner.CornerRadius = UDim.new(0, 8)
+    tabBtnCorner.Parent = tabButton
+    
+    local contentFrame = Instance.new("Frame")
+    contentFrame.Name = tabName .. "Content"
+    contentFrame.Parent = mainFrame
+    contentFrame.Size = UDim2.new(1, -20, 1, -100)
+    contentFrame.Position = UDim2.new(0, 10, 0, 95)
+    contentFrame.BackgroundTransparency = 1
+    contentFrame.Visible = (i == 1)
+    tabContents[tabName] = contentFrame
+    
+    tabButtons[tabName] = tabButton
+    
+    tabButton.MouseButton1Click:Connect(function()
+        for _, btn in pairs(tabButtons) do btn.BackgroundColor3 = Color3.fromRGB(50, 60, 80) end
+        tabButton.BackgroundColor3 = Color3.fromRGB(0, 255, 150)
+        for _, content in pairs(tabContents) do content.Visible = false end
+        contentFrame.Visible = true
+    end)
+    tabButton.TouchTap:Connect(tabButton.MouseButton1Click)
+end
+
+-- Tab 1: Scan Content
+local scanContent = tabContents["Scan"]
+local scanStatusLabel = Instance.new("TextLabel")
+scanStatusLabel.Parent = scanContent
+scanStatusLabel.Size = UDim2.new(1, 0, 0, 40)
+scanStatusLabel.Position = UDim2.new(0, 0, 0, 0)
+scanStatusLabel.BackgroundTransparency = 1
+scanStatusLabel.Text = "فحص متقدم جاهز 🔍"
+scanStatusLabel.TextColor3 = Color3.fromRGB(200, 200, 200)
+scanStatusLabel.TextScaled = true
+scanStatusLabel.Font = Enum.Font.Gotham
+
+local progressBar = Instance.new("Frame")
+progressBar.Parent = scanContent
+progressBar.Size = UDim2.new(0.9, 0, 0, 10)
+progressBar.Position = UDim2.new(0.05, 0, 0, 45)
+progressBar.BackgroundColor3 = Color3.fromRGB(50, 50, 50)
+local progressCorner = Instance.new("UICorner")
+progressCorner.CornerRadius = UDim.new(1, 0)
+progressCorner.Parent = progressBar
+
+local progressFill = Instance.new("Frame")
+progressFill.Parent = progressBar
+progressFill.Size = UDim2.new(0, 0, 1, 0)
+progressFill.BackgroundColor3 = Color3.fromRGB(0, 255, 150)
+local fillCorner = Instance.new("UICorner")
+fillCorner.CornerRadius = UDim.new(1, 0)
+fillCorner.Parent = progressFill
+
+local resultsFrame = Instance.new("ScrollingFrame")
+resultsFrame.Parent = scanContent
+resultsFrame.Size = UDim2.new(0.9, 0, 0, 300)
+resultsFrame.Position = UDim2.new(0.05, 0, 0, 60)
+resultsFrame.BackgroundColor3 = Color3.fromRGB(20, 25, 40)
+resultsFrame.BorderSizePixel = 0
+resultsFrame.ScrollBarThickness = 10
+local resultsCorner = Instance.new("UICorner")
+resultsCorner.CornerRadius = UDim.new(0, 10)
+resultsFrame.Parent = scanContent
+
+local resultsLayout = Instance.new("UIListLayout")
+resultsLayout.Parent = resultsFrame
+resultsLayout.Padding = UDim.new(0, 8)
+resultsLayout.SortOrder = Enum.SortOrder.LayoutOrder
+
+local scanButton = Instance.new("TextButton")
+scanButton.Parent = scanContent
+scanButton.Size = UDim2.new(0.8, 0, 0, 50)
+scanButton.Position = UDim2.new(0.1, 0, 0, 370)
+scanButton.BackgroundColor3 = Color3.fromRGB(0, 255, 150)
+scanButton.Text = "ابدأ فحص كامل 🔍"
+scanButton.TextColor3 = Color3.fromRGB(255, 255, 255)
+scanButton.TextScaled = true
+scanButton.Font = Enum.Font.GothamBold
+local scanBtnCorner = Instance.new("UICorner")
+scanBtnCorner.CornerRadius = UDim.new(0, 12)
+scanBtnCorner.Parent = scanButton
+
+-- Tab 2: Patterns Content
+local patternsContent = tabContents["Patterns"]
+local patternsLabel = Instance.new("TextLabel")
+patternsLabel.Parent = patternsContent
+patternsLabel.Size = UDim2.new(1, 0, 0, 30)
+patternsLabel.Position = UDim2.new(0, 0, 0, 0)
+patternsLabel.BackgroundTransparency = 1
+patternsLabel.Text = "مراقبة الأنماط (Inputs & Ping) 📊"
+patternsLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+patternsLabel.TextScaled = true
+patternsLabel.Font = Enum.Font.Gotham
+
+local patternsResults = Instance.new("ScrollingFrame")
+patternsResults.Parent = patternsContent
+patternsResults.Size = UDim2.new(0.9, 0, 0, 400)
+patternsResults.Position = UDim2.new(0.05, 0, 0, 40)
+patternsResults.BackgroundColor3 = Color3.fromRGB(20, 25, 40)
+patternsResults.BorderSizePixel = 0
+patternsResults.ScrollBarThickness = 10
+local patternsCorner = Instance.new("UICorner")
+patternsCorner.CornerRadius = UDim.new(0, 10)
+patternsCorner.Parent = patternsResults
+
+local patternsLayout = Instance.new("UIListLayout")
+patternsLayout.Parent = patternsResults
+patternsLayout.Padding = UDim.new(0, 5)
+patternsLayout.SortOrder = Enum.SortOrder.LayoutOrder
+
+local startPatternsButton = Instance.new("TextButton")
+startPatternsButton.Parent = patternsContent
+startPatternsButton.Size = UDim2.new(0.8, 0, 0, 40)
+startPatternsButton.Position = UDim2.new(0.1, 0, 0, 450)
+startPatternsButton.BackgroundColor3 = Color3.fromRGB(255, 165, 0)
+startPatternsButton.Text = "ابدأ مراقبة الأنماط 📊"
+startPatternsButton.TextColor3 = Color3.fromRGB(255, 255, 255)
+startPatternsButton.TextScaled = true
+startPatternsButton.Font = Enum.Font.GothamBold
+local patternsBtnCorner = Instance.new("UICorner")
+patternsBtnCorner.CornerRadius = UDim.new(0, 10)
+patternsBtnCorner.Parent = startPatternsButton
+
+-- Tab 3: Reports Content
+local reportsContent = tabContents["Reports"]
+local reportsLabel = Instance.new("TextLabel")
+reportsLabel.Parent = reportsContent
+reportsLabel.Size = UDim2.new(1, 0, 0, 30)
+reportsLabel.Position = UDim2.new(0, 0, 0, 0)
+reportsLabel.BackgroundTransparency = 1
+reportsLabel.Text = "التقارير والتصدير 📋"
+reportsLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+reportsLabel.TextScaled = true
+reportsLabel.Font = Enum.Font.Gotham
+
+local exportButton = Instance.new("TextButton")
+exportButton.Parent = reportsContent
+exportButton.Size = UDim2.new(0.8, 0, 0, 50)
+exportButton.Position = UDim2.new(0.1, 0, 0, 40)
+exportButton.BackgroundColor3 = Color3.fromRGB(100, 200, 100)
+exportButton.Text = "تصدير التقرير الكامل 📄"
+exportButton.TextColor3 = Color3.fromRGB(255, 255, 255)
+exportButton.TextScaled = true
+exportButton.Font = Enum.Font.GothamBold
+local exportCorner = Instance.new("UICorner")
+exportCorner.CornerRadius = UDim.new(0, 12)
+exportCorner.Parent = exportButton
+
+local autoReportButton = Instance.new("TextButton")
+autoReportButton.Parent = reportsContent
+autoReportButton.Size = UDim2.new(0.8, 0, 0, 50)
+autoReportButton.Position = UDim2.new(0.1, 0, 0, 100)
+autoReportButton.BackgroundColor3 = Color3.fromRGB(255, 100, 100)
+autoReportButton.Text = "Auto-Report (معطل) ⚠️"
+autoReportButton.TextColor3 = Color3.fromRGB(255, 255, 255)
+autoReportButton.TextScaled = true
+autoReportButton.Font = Enum.Font.GothamBold
+local reportCorner = Instance.new("UICorner")
+reportCorner.CornerRadius = UDim.new(0, 12)
+reportCorner.Parent = autoReportButton
+
+-- Tab 4: Settings Content
+local settingsContent = tabContents["Settings"]
+local settingsLabel = Instance.new("TextLabel")
+settingsLabel.Parent = settingsContent
+settingsLabel.Size = UDim2.new(1, 0, 0, 30)
+settingsLabel.Position = UDim2.new(0, 0, 0, 0)
+settingsLabel.BackgroundTransparency = 1
+settingsLabel.Text = "الإعدادات والأمان ⚙️"
+settingsLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+settingsLabel.TextScaled = true
+settingsLabel.Font = Enum.Font.Gotham
+
+local antiDetectionButton = Instance.new("TextButton")
+antiDetectionButton.Parent = settingsContent
+antiDetectionButton.Size = UDim2.new(0.8, 0, 0, 40)
+antiDetectionButton.Position = UDim2.new(0.1, 0, 0, 40)
+antiDetectionButton.BackgroundColor3 = Color3.fromRGB(255, 200, 0)
+antiDetectionButton.Text = "فعّل Anti-Detection 🛡️"
+antiDetectionButton.TextColor3 = Color3.fromRGB(255, 255, 255)
+antiDetectionButton.TextScaled = true
+antiDetectionButton.Font = Enum.Font.Gotham
+local antiCorner = Instance.new("UICorner")
+antiCorner.CornerRadius = UDim.new(0, 10)
+antiCorner.Parent = antiDetectionButton
+
+local antiAFKToggle = Instance.new("TextButton")
+antiAFKToggle.Parent = settingsContent
+antiAFKToggle.Size = UDim2.new(0.8, 0, 0, 40)
+antiAFKToggle.Position = UDim2.new(0.1, 0, 0, 90)
+antiAFKToggle.BackgroundColor3 = Color3.fromRGB(0, 200, 100)
+antiAFKToggle.Text = "Anti-AFK: شغال ▶️"
+antiAFKToggle.TextColor3 = Color3.fromRGB(255, 255, 255)
+antiAFKToggle.TextScaled = true
+antiAFKToggle.Font = Enum.Font.Gotham
+local afkCorner = Instance.new("UICorner")
+afkCorner.CornerRadius = UDim.new(0, 10)
+afkCorner.Parent = antiAFKToggle
+
+local learningToggle = Instance.new("TextButton")
+learningToggle.Parent = settingsContent
+learningToggle.Size = UDim2.new(0.8, 0, 0, 40)
+learningToggle.Position = UDim2.new(0.1, 0, 0, 140)
+learningToggle.BackgroundColor3 = Color3.fromRGB(100, 100, 200)
+learningToggle.Text = "التعلم: مفعّل 🧠"
+learningToggle.TextColor3 = Color3.fromRGB(255, 255, 255)
+learningToggle.TextScaled = true
+learningToggle.Font = Enum.Font.Gotham
+local learnCorner = Instance.new("UICorner")
+learnCorner.CornerRadius = UDim.new(0, 10)
+learnCorner.Parent = learningToggle
+
+-- متغيرات عامة
+local isScanning = false
+local autoScanning = false
+local patternsMonitoring = false
+local antiDetection = false
+local isAFKEnabled = true
+local learningEnabled = true
+local suspiciousPlayers = {}
+local scanConnection, patternsConnection, afkConnection, antiDetectionConnection
+
+-- دالة الكشف المتقدمة (مع scoring و signatures)
+local function detectEmulator(plr)
+    local platform = Players:GetPlatform(plr)
+    local touchEnabled = UserInputService.TouchEnabled
+    local mouseEnabled = UserInputService.MouseEnabled
+    local fullscreen = game:GetService("UserSettings").GameSettings:IsFullScreen()
+    local screenSize = workspace.CurrentCamera.ViewportSize
+    local latency = plr:GetNetworkPing()
+    local joinTime = tick() - (plr.Parent == Players and plr.CreationTime or 0)
+    
+    -- Input Patterns (حركات مشبوهة)
+    local inputScore = 0
+    local multiTouch = UserInputService.MaximumTouchCount > 1
+    if platform == Enum.Platform.Android or platform == Enum.Platform.IOS then
+        if mouseEnabled then inputScore = inputScore + 25 end
+        if multiTouch and screenSize.X > 1920 then inputScore = inputScore + 20 end
+    else
+        if touchEnabled then inputScore = inputScore + 30 end
+    end
+    
+    -- Ping Patterns (تذبذب)
+    local pingScore = 0
+    if latency > 200 or latency < 10 then pingScore = pingScore + 25 end
+    if joinTime < 5 then pingScore = pingScore + 15 end
+    
+    -- Resolution & Fullscreen
+    local resScore = 0
+    if screenSize.X < 800 or screenSize.Y < 600 then resScore = resScore + 20 end
+    if (platform.Name:find("Android") or platform.Name:find("iOS")) and not fullscreen then resScore = resScore + 15 end
+    
+    -- VirtualInput & Signatures (specific emulators)
+    local sigScore = 0
+    local virtualActive = pcall(function() VirtualUser:CaptureController() end)
+    if virtualActive then sigScore = sigScore + 30 end
+    
+    -- Signature check (simple pcall for known emulator behaviors)
+    local emulatorSig = ""
+    if platform.Name:find("Android") and screenSize.X == 1280 and screenSize.Y == 720 then emulatorSig = "BlueStacks-like" end -- Example signature
+    if emulatorSig ~= "" then sigScore = sigScore + 25 end
+    
+    -- Learning: Check known suspicious
+    local learnScore = 0
+    if learningEnabled and knownSuspicious[plr.Name] then
+        learnScore = knownSuspicious[plr.Name].score or 0
+        learnScore = learnScore + 10 -- Bonus for known
+    end
+    
+    -- Total Score (weighted: input 25%, ping 25%, res 20%, sig 20%, learn 10%)
+    local totalScore = (inputScore * 0.25) + (pingScore * 0.25) + (resScore * 0.20) + (sigScore * 0.20) + (learnScore * 0.10)
+    
+    local suspicious = totalScore > 50 -- Threshold for suspicious
+    local reasons = {
+        "Input: " .. inputScore, "Ping: " .. pingScore, "Res: " .. resScore, "Sig: " .. sigScore, "Learn: " .. learnScore
+    }
+    local reasonText = table.concat(reasons, " | ") .. " | Score: " .. math.floor(totalScore)
+    
+    -- Update learning
+    if learningEnabled then
+        knownSuspicious[plr.Name] = knownSuspicious[plr.Name] or {score = 0, reasons = {}, servers = 0}
+        knownSuspicious[plr.Name].score = (knownSuspicious[plr.Name].score + totalScore) / 2 -- Average
+        table.insert(knownSuspicious[plr.Name].reasons, reasonText)
+        knownSuspicious[plr.Name].servers = knownSuspicious[plr.Name].servers + 1
+    end
+    
+    return suspicious, reasonText, platform.Name, latency, totalScore, emulatorSig
+end
+
+-- دالة الفحص (محسنة مع progress و learning)
+local function performScan()
+    if isScanning then return end
+    isScanning = true
+    suspiciousPlayers = {}
+    scanStatusLabel.Text = "فحص كامل جاري... ⏳"
+    scanButton.Text = "جاري... لا تضغط!"
+    scanButton.BackgroundColor3 = Color3.fromRGB(150, 150, 150)
+    
+    for _, child in pairs(resultsFrame:GetChildren()) do
+        if child:IsA("TextLabel") then child:Destroy() end
+    end
+    
+    local totalPlayers = #Players:GetPlayers() - 1
+    local scanned = 0
+    
+    for _, plr in pairs(Players:GetPlayers()) do
+        if plr ~= player then
+            scanned = scanned + 1
+            local progress = scanned / totalPlayers
+            progressFill.Size = UDim2.new(progress, 0, 1, 0)
+            
+            local suspicious, reason, platform, latency, score, sig = detectEmulator(plr)
+            local resultLabel = Instance.new("TextLabel")
+            resultLabel.Parent = resultsFrame
+            resultLabel.Size = UDim2.new(1, -10, 0, 40)
+            resultLabel.BackgroundTransparency = 1
+            resultLabel.TextScaled = true
+            resultLabel.Font = Enum.Font.Gotham
+            resultLabel.TextXAlignment = Enum.TextXAlignment.Left
+            resultLabel.TextStrokeTransparency = 0.7
+            
+            if suspicious then
+                resultLabel.TextColor3 = Color3.fromRGB(255, 60, 60)
+                resultLabel.Text = plr.Name .. " 🚨 (" .. sig .. ") | " .. reason .. " | Ping: " .. math.floor(latency) .. "ms"
+                table.insert(suspiciousPlayers, {name = plr.Name, reason = reason, score = score, sig = sig})
+                print("🚨 Ultimate Scan: " .. plr.Name .. " - Score: " .. score .. " (" .. sig .. ")")
+            else
+                resultLabel.TextColor3 = Color3.fromRGB(60, 255, 60)
+                resultLabel.Text = plr.Name .. " ✅ | " .. platform .. " | Score: " .. math.floor(score) .. " | Ping: " .. math.floor(latency) .. "ms"
+            end
+        end
+        wait(0.2) -- تأخير للأمان
+    end
+    
+    progressFill.Size = UDim2.new(1, 0, 1, 0)
+    
+    if #suspiciousPlayers > 0 then
+        scanStatusLabel.Text = "كشف " .. #suspiciousPlayers .. " مشبوه! Score متوسط: " .. math.floor((function() local s = 0 for _, p in pairs(suspiciousPlayers) do s = s + p.score end return s / #suspiciousPlayers end)())
+        StarterGui:SetCore("ChatMakeSystemMessage", {Text = "Ultimate Scanner: كشف محاكيات!"; Color = Color3.fromRGB(0, 255, 150)})
+    else
+        scanStatusLabel.Text = "السيرفر نظيف ✅"
+    end
+    
+    resultsFrame.CanvasSize = UDim2.new(0, 0, 0, resultsLayout.AbsoluteContentSize.Y + 20)
+    
+    isScanning = false
+    scanButton.Text = "أعد الفحص 🔄"
+    scanButton.BackgroundColor3 = Color3.fromRGB(0, 255, 150)
+end
+
+-- Patterns Monitoring (Input & Ping)
+local function startPatternsMonitoring()
+    if patternsMonitoring then return end
+    patternsMonitoring = true
+    startPatternsButton.Text = "إيقاف المراقبة ⏹️"
+    startPatternsButton.BackgroundColor3 = Color3.fromRGB(255, 60, 60)
+    
+    patternsConnection = RunService.Heartbeat:Connect(function()
+        for _, plr in pairs(Players:GetPlayers()) do
+            if plr ~= player then
+                local suspicious, reason, platform, latency, score = detectEmulator(plr)
+                if score > 60 then -- Threshold for patterns
+                    local patternLabel = Instance.new("TextLabel")
+                    patternLabel.Parent = patternsResults
+                    patternLabel.Size = UDim2.new(1, -10, 0, 30)
+                    patternLabel.BackgroundTransparency = 1
+                    patternLabel.TextScaled = true
+                    patternLabel.Font = Enum.Font.Gotham
+                    patternLabel.TextColor3 = Color3.fromRGB(255, 100, 0)
+                    patternLabel.Text = plr.Name .. " - Pattern مشبوه: Score " .. math.floor(score) .. " (Ping: " .. latency .. ")"
+                    patternLabel.TextStrokeTransparency = 0.8
+                    patternsResults.CanvasSize = UDim2.new(0, 0, 0, patternsLayout.AbsoluteContentSize.Y + 20)
+                end
+            end
+        end
+        wait(3) -- كل 3 ثواني
+    end)
+end
+
+local function stopPatternsMonitoring()
+    patternsMonitoring = false
+    startPatternsButton.Text = "ابدأ مراقبة الأنماط 📊"
+    startPatternsButton.BackgroundColor3 = Color3.fromRGB(255, 165, 0)
+    if patternsConnection then patternsConnection:Disconnect() end
+    for _, child in pairs(patternsResults:GetChildren()) do
+        if child:IsA("TextLabel") then child:Destroy() end
+    end
+end
+
+-- Export Results (console + chat + webhook placeholder)
+local function exportResults()
+    if #suspiciousPlayers == 0 then
+        print("لا تقارير.")
+        return
+    end
+    local exportText = "=== Ultimate Report - Server ID: " .. currentServerId .. " ===\n"
+    for _, data in pairs(suspiciousPlayers) do
+        exportText = exportText .. data.name .. ": Score " .. data.score .. " | " .. data.reason .. " | Sig: " .. data.sig .. "\n"
+    end
+    exportText = exportText .. "Known Suspicious: " .. HttpService:JSONEncode(knownSuspicious) .. "\n=== End ==="
+    
+    print(exportText)
+    
+    -- Chat notification
+    StarterGui:SetCore("ChatMakeSystemMessage", {Text = exportText:sub(1, 200); Color = Color3.fromRGB(255, 100, 0)})
+    
+    -- Webhook placeholder (غيّر URL بنفسك، وفعّل HttpEnabled في اللعبة)
+    -- pcall(function()
+    --     HttpService:PostAsync("YOUR_DISCORD_WEBHOOK_URL", exportText)
+    -- end)
+end
+
+-- Auto-Report (معطل افتراضيًا، يحتاج كلمة مرور "test")
+local function autoReport()
+    local input = Instance.new("TextBox") -- Simple prompt (in console for safety)
+    print("أدخل كلمة المرور للـ Auto-Report: ")
+    -- Simulate password (in real, use GUI input)
+    if reportPassword == "test" then -- Placeholder
+        for _, data in pairs(suspiciousPlayers) do
+            StarterGui:SetCore("ChatMakeSystemMessage", {Text = "Report: " .. data.name .. " using emulator (" .. data.sig .. ")"; Color = Color3.fromRGB(255, 0, 0)})
+            -- FireServer placeholder (مخاطر عالية، غيّر لو عايز)
+            -- ReplicatedStorage.DefaultChatSystemChatEvents.SayMessageRequest:FireServer("Report: " .. data.name, "All")
+        end
+    end
+end
+
+-- Anti-AFK
+local function startAntiAFK()
+    if isAFKEnabled then return end
+    isAFKEnabled = true
+    antiAFKToggle.Text = "Anti-AFK: شغال ▶️"
+    antiAFKToggle.BackgroundColor3 = Color3.fromRGB(0, 200, 100)
+    
+    afkConnection = RunService.Heartbeat:Connect(function()
+        if player.Character and player.Character:FindFirstChild("Humanoid") then
+            local humanoid = player.Character.Humanoid
+            humanoid.Jump = true
+            wait(0.1)
+            humanoid.Jump = false
+            VirtualUser:CaptureController()
+            VirtualUser:ClickButton2(Vector2.new(math.random(-50,50), math.random(-30,30)))
+        end
+        wait(120) -- كل 2 دقائق
+    end)
+end
+
+local function stopAntiAFK()
+    isAFKEnabled = false
+    antiAFKToggle.Text = "Anti-AFK: موقوف ⏹️"
+    antiAFKToggle.BackgroundColor3 = Color3.fromRGB(200, 50, 50)
+    if afkConnection then afkConnection:Disconnect() end
+end
+
+-- Anti-Detection
+local function toggleAntiDetection()
+    antiDetection = not antiDetection
+    if antiDetection then
+        antiDetectionButton.Text = "Anti-Detection: مفعّل 🛡️"
+        antiDetectionButton.BackgroundColor3 = Color3.fromRGB(255, 100, 0)
+        antiDetectionConnection = RunService.Heartbeat:Connect(function()
+            mainFrame.Position = UDim2.new(math.random(0.4, 0.6), 0, math.random(0.4, 0.6), 0)
+            wait(30) -- كل 30 ثانية
+        end)
+    else
+        antiDetectionButton.Text = "فعّل Anti-Detection 🛡️"
+        antiDetectionButton.BackgroundColor3 = Color3.fromRGB(255, 200, 0)
+        if antiDetectionConnection then antiDetectionConnection:Disconnect() end
+    end
+end
+
+-- أحداث الأزرار
+scanButton.MouseButton1Click:Connect(performScan)
+scanButton.TouchTap:Connect(performScan)
+
+startPatternsButton.MouseButton1Click:Connect(function()
+    if patternsMonitoring then stopPatternsMonitoring() else startPatternsMonitoring() end
+end)
+startPatternsButton.TouchTap:Connect(function()
+    if patternsMonitoring then stopPatternsMonitoring() else startPatternsMonitoring() end
+end)
+
+exportButton.MouseButton1Click:Connect(exportResults)
+exportButton.TouchTap:Connect(exportResults)
+
+autoReportButton.MouseButton1Click:Connect(autoReport)
+autoReportButton.TouchTap:Connect(autoReport)
+
+antiDetectionButton.MouseButton1Click:Connect(toggleAntiDetection)
+antiDetectionButton.TouchTap:Connect(toggleAntiDetection)
+
+antiAFKToggle.MouseButton1Click:Connect(function()
+    if isAFKEnabled then stopAntiAFK() else startAntiAFK() end
+end)
+antiAFKToggle.TouchTap:Connect(function()
+    if isAFKEnabled then stopAntiAFK() else startAntiAFK() end
+end)
+
+learningToggle.MouseButton1Click:Connect(function()
+    learningEnabled = not learningEnabled
+    learningToggle.Text = learningEnabled and "التعلم: مفعّل 🧠" or "التعلم: معطل 🧠"
+    learningToggle.BackgroundColor3 = learningEnabled and Color3.fromRGB(100, 100, 200) or Color3.fromRGB(200, 100, 100)
+end)
+learningToggle.TouchTap:Connect(function()
+    learningEnabled = not learningEnabled
+    learningToggle.Text = learningEnabled and "التعلم: مفعّل 🧠" or "التعلم: معطل 🧠"
+    learningToggle.BackgroundColor3 = learningEnabled and Color3.fromRGB(100, 100, 200) or Color3.fromRGB(200, 100, 100)
+end)
+
+closeButton.MouseButton1Click:Connect(function()
+    if scanConnection then scanConnection:Disconnect() end
+    if patternsConnection then patternsConnection:Disconnect() end
+    if afkConnection then afkConnection:Disconnect() end
+    if antiDetectionConnection then antiDetectionConnection:Disconnect() end
+    local tweenInfo = TweenInfo.new(0.4, Enum.EasingStyle.Quart, Enum.EasingDirection.In)
+    local exitTween = TweenService:Create(mainFrame, tweenInfo, {Position = UDim2.new(0.5, -225, 1.2, 0)})
+    exitTween:Play()
+    exitTween.Completed:Wait()
+    screenGui:Destroy()
+end)
+
+closeButton.TouchTap:Connect(function()
+    if scanConnection then scanConnection:Disconnect() end
+    if patternsConnection then patternsConnection:Disconnect() end
+    if afkConnection then afkConnection:Disconnect() end
+    if antiDetectionConnection then antiDetectionConnection:Disconnect() end
+    local tweenInfo = TweenInfo.new(0.4, Enum.EasingStyle.Quart, Enum.EasingDirection.In)
+    local exitTween = TweenService:Create(mainFrame, tweenInfo, {Position = UDim2.new(0.5, -225, 1.2, 0)})
+    exitTween:Play()
+    exitTween.Completed:Wait()
+    screenGui:Destroy()
+end)
+
+-- Draggable System (محسن للموبايل)
+local dragging = false
+local dragStart = nil
+local startPos = nil
+
+local function updateInput(input)
+    local delta = input.Position - dragStart
+    mainFrame.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+end
+
+dragBar.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+        dragging = true
+        dragStart = input.Position
+        startPos = mainFrame.Position
+        input.Changed:Connect(function()
+            if input.UserInputState == Enum.UserInputState.End then
+                dragging = false
+            end
+        end)
+    end
+    end)
+
+
+dragBar.InputChanged:Connect(function(input)
+    if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+        updateInput(input)
+    end
+end)
+
+-- تأثيرات Tween للدخول
+local tweenInfo = TweenInfo.new(0.4, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+local enterTween = TweenService:Create(mainFrame, tweenInfo, {Position = UDim2.new(0.5, -225, 0.5, -300)})
+enterTween:Play()
+
